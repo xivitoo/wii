@@ -1,0 +1,33 @@
+name: Build WASM Engine (RVZ / WIA)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'wasm/**'
+      - '.github/workflows/build-wasm.yml'
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Compile wasm/ crate
+        working-directory: wasm
+        run: wasm-pack build --target web --release --out-dir ../public/wasm
+
+      - name: Upload compiled WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wiiconverter-wasm
+          path: public/wasm/

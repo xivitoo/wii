@@ -1,0 +1,233 @@
+Actúa como un ingeniero senior de frontend, sistemas binarios, WebAssembly y diseño de producto minimalista. Quiero que diseñes y construyas paso a paso una aplicación web **100 % client-side (sin backend ni subida de archivos a servidores)** que funcione como un gestor moderno de copias de seguridad de **Wii y GameCube** (estilo Wii Backup Manager / TinyWiiBackupManager), pensada especialmente para funcionar de forma nativa en **ChromeOS Flex** y otros navegadores basados en Chromium.
+
+Debe compartir exactamente el **mismo sistema de diseño, estética monocromática, tipografía, geometría y calidad de ingeniería** que la **Suite de aplicaciones by XivIoT** (`https://xiviot.com/`).
+
+---
+
+## 1. Principios, privacidad y arquitectura base
+
+- **Privacidad y ejecución local:** todo el análisis, copia, división, verificación de hash y conversión ocurre localmente entre el almacenamiento del usuario y su tarjeta SD / unidad USB. Ningún archivo de juego sale nunca del dispositivo.
+- **Stack tecnológico:**
+  - Frontend: **React 19** (o 18+), **TypeScript** (modo estricto), **Vite** y **Tailwind CSS v4** (`@import "tailwindcss";` + `@custom-variant dark (&:where(.dark, .dark *));`).
+  - Iconografía: **`lucide-react`** + iconos vectoriales SVG propios minimalistas con `width`/`height` explícitos.
+  - Procesado en segundo plano: **Web Workers** con protocolo tipado de mensajes (o `Comlink`) para no bloquear nunca la interfaz.
+  - Persistencia ligera local: **IndexedDB** (diccionario GameTDB, preferencias, carátulas opcionales e historial de operaciones; **nunca** para almacenar ISOs/WBFS completos).
+  - Motor de conversión avanzada: **Rust + `wasm-bindgen`** en un módulo desacoplado (`wasm/`) preparado para compilarse a WebAssembly y ejecutarse dentro de un Web Worker.
+  - Testing: **Vitest** para pruebas unitarias de parseo binario, sanitización FAT32, cálculo de divisiones y validación de rutas.
+  - PWA y despliegue: `vite-plugin-pwa` configurado sin conflictos (ver sección 5), **GitHub Actions** y hosting estático (Cloudflare Pages / Netlify con cabeceras `COOP`/`COEP` para WASM multihilo, más fallback automático a un solo hilo para GitHub Pages).
+
+---
+
+## 2. Estructura del proyecto
+
+Organiza el código con separación estricta entre lógica de dominio, workers, adaptadores de sistema de archivos, WASM e interfaz:
+
+- `src/core/binary/` — Lectores de cabeceras binarias (Wii ISO, GameCube ISO/GCM, WBFS y detección de RVZ/WIA/GCZ), detección de región y validación de magic bytes.
+- `src/core/fs/` — Adaptadores sobre File System Access API (`showDirectoryPicker`, `showOpenFilePicker`), escritura en streaming, saneamiento de nombres FAT32, gestión de splits y escáner recursivo de la SD.
+- `src/core/naming/` — Generación de rutas estándar (`wbfs/`, `games/`), soporte multidisco y resolución de nombres usando GameTDB (`titles.txt`).
+- `src/core/conversion/` — Interfaz `ConversionEngine`, cola de trabajos con `AbortController` y adaptadores reales hacia el módulo WASM.
+- `src/workers/` — Workers dedicados para transferencia/split/unión en streaming, cálculo de hashes (CRC32/SHA-1 en streaming) y conversiones WASM.
+- `src/db/` — Wrapper sobre IndexedDB para diccionario GameTDB, preferencias e historial de operaciones.
+- `src/hooks/` — Hooks reutilizables (`useTheme`, `usePWAInstall`, `useOnlineStatus`, `useTransferQueue`, `useLocalLibrary`, `useSDLibrary`).
+- `src/components/` — Cabecera sticky, panel de bienvenida/resumen compacto, interfaz Dual-Pane, inspector binario, cola de transferencias (drawer inferior), modales de confirmación, ajustes GameTDB, banner de compatibilidad, guía FAT32 / ChromeOS Flex y componentes SVG monocromáticos (`AppGraphics`).
+- `wasm/` — Crate de Rust (`wasm-bindgen`) para el motor real de conversión de formatos (`.iso` -> `.wbfs` y decodificación de `.rvz`/`.wia` -> `.wbfs`).
+- `tests/` — Tests unitarios con buffers binarios sintéticos reales.
+
+---
+
+## 3. Sistema de diseño exacto (estética Suite de aplicaciones by XivIoT)
+
+Sigue **estrictamente** estas reglas visuales en toda la aplicación. **Prohibido** usar colores de acento (nada de azul, verde, rojo, ámbar, violeta, neones ni degradados de color), puntos/bolitas de estado o estética sobrecargada:
+
+### A. Paleta monocromática estricta (alto contraste)
+- **Modo oscuro por defecto** (si no existe preferencia guardada en `localStorage`, arrancar en `dark`, con toggle instantáneo a modo claro):
+  - Fondo de página: `bg-[#0f0f0f]`
+  - Texto principal: `text-neutral-50` / `text-white`
+  - Superficies principales (tarjetas, paneles, modales): `bg-[#171717]`
+  - Superficies internas (inputs, subpaneles, bloques de código/hex, formularios): `bg-[#111111]` o `bg-[#0f0f0f]`
+  - Bordes: `border-neutral-800` (hover `hover:border-neutral-600`, destacados `border-neutral-700`)
+  - Texto secundario / terciario: `text-neutral-400` / `text-neutral-300`
+  - Elementos activos / CTA primarios / cajas de icono: **invertidos** (`bg-white text-neutral-950`, hover `hover:bg-neutral-200`)
+- **Modo claro:**
+  - Fondo de página: `bg-neutral-100` (`#f5f5f5`)
+  - Texto principal: `text-neutral-950`
+  - Superficies principales: `bg-white`
+  - Superficies internas: `bg-neutral-50`
+  - Bordes: `border-neutral-200` (hover `hover:border-neutral-400`, destacados `border-neutral-300`)
+  - Texto secundario: `text-neutral-600` / `text-neutral-500`
+  - Elementos activos / CTA primarios / cajas de icono: **invertidos** (`bg-neutral-900` / `bg-neutral-950 text-white`, hover `hover:bg-neutral-800`)
+- **Script anti-FOUC en `index.html`:** ejecuta un IIFE síncrono en `<head>` que lea `localStorage` (`xiviot-theme`), aplique/quite la clase `dark` en `<html>` (por defecto `dark`) y actualice `<meta name="theme-color">` (`#0f0f0f` en oscuro, `#f5f5f5` en claro).
+
+### B. Tipografía
+- **Sans-serif:** `Plus Jakarta Sans` (`-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`) para títulos, cuerpo, botones y etiquetas.
+- **Monospace:** `JetBrains Mono` (`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`) con `tabular-nums` **obligatorio** para: Game IDs (`RMCP01`), offsets hexadecimales (`0x18`), magic bytes (`0x5D1C9EA3`), tamaños exactos en bytes, velocidades (`MB/s`), tiempos estimados (`ETA`), rutas FAT32, contadores y hashes CRC32/SHA-1.
+
+### C. Geometría, bordes, patrones e iconos
+- **Radios consistentes:**
+  - Paneles, tarjetas principales, modales y drawers: `rounded-2xl`
+  - Botones, inputs, selects y cajas de icono: `rounded-xl`
+  - Badges, etiquetas compactas y botones internos de pestañas segmentadas: `rounded-lg`
+- **Bordes limpios sobre sombras:** usa `border` de `1px` en toda la interfaz; reserva `shadow-2xl` únicamente para modales y `shadow-xl` para el drawer inferior o avisos flotantes.
+- **Cabecera sticky glassmorphism:** `sticky top-0 z-30 border-b border-neutral-200/80 bg-neutral-100/85 backdrop-blur-md dark:border-neutral-800/80 dark:bg-[#0f0f0f]/85`.
+  - Izquierda: logotipo cuadrado `rounded-xl bg-[#1c1c1c] ring-1 ring-black/10 dark:ring-white/15` + nombre (`Backup Manager by XivIoT`) con `line-clamp-2` en móvil y `truncate` en escritorio.
+  - Derecha: botones de icono compactos (`h-10 w-10 sm:h-11 sm:w-11 rounded-xl ring-1 ring-black/10 dark:ring-white/15 bg-white/80 dark:bg-[#171717]/80 backdrop-blur-md`): **Ayuda ChromeOS/FAT32**, **GameTDB y ajustes**, **Modo claro/oscuro** y (si procede) **Instalar PWA**.
+- **Cajas de icono invertidas:** iconos de consola/formato (Wii, GameCube, WBFS, RVZ, disco, SD) en cuadrados `rounded-xl bg-neutral-950 text-white dark:bg-white dark:text-neutral-950`.
+- **Patrones geométricos sutiles en esquinas:** en tarjetas de resumen/vacías y cabecera de consola, usa SVGs decorativos `pointer-events-none` en la esquina inferior derecha (`text-neutral-950/[0.045] dark:text-white/[0.055]`), con líneas finas de disco, sectores o rutas.
+- **Atributos explícitos:** todo `<img>` y `<svg>` debe llevar atributos `width` y `height` explícitos para evitar renders gigantes si el CSS tarda en cargar.
+
+### D. Diferenciación de estados 100 % monocromática
+No uses colores para distinguir estados; usa **peso visual y tipo de borde** (como en la suite):
+- **`Listo para copiar` / `Completado` / `Válido` / `Activo`:** sólido invertido (`bg-neutral-900 text-white dark:bg-white dark:text-neutral-950`).
+- **`Requiere división FAT32` / `En cola` / `Procesando`:** borde sólido neutro (`border border-neutral-200 bg-neutral-50 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-800/80 dark:text-neutral-300`).
+- **`Requiere conversión` / `Parte faltante` / `Duplicado` / `Discrepancia ID` / `Archivo inválido / corrupto`:** borde discontinuo (`border border-dashed border-neutral-400 bg-neutral-100/70 text-neutral-800 dark:border-neutral-600 dark:bg-neutral-800/60 dark:text-neutral-200`).
+
+### E. Comportamiento CSS, accesibilidad y móvil
+- `user-select: none` global en `@layer base`, restaurado a `user-select: text` en `input, textarea, select` y en una clase `.selectable-data` aplicada a Game IDs, rutas, magic bytes y hashes (además de botón de copiar).
+- `overflow-x: clip` en `html, body` (no `hidden`, para preservar `position: sticky`).
+- Scrollbars finas y discretas con `.native-scroll` (`scrollbar-width: thin`).
+- `@media (prefers-reduced-motion: reduce)` desactivando animaciones/transiciones largas.
+- Áreas táctiles mínimas `min-h-[40px]`–`min-h-[44px]`, anillos de foco `focus-visible:ring-2 focus-visible:ring-neutral-950 dark:focus-visible:ring-white`.
+- Modales con `max-h-[90dvh] overflow-y-auto`, cierre con `Escape` y clic fuera; drawer inferior y footer respetando `pb-[max(1rem,env(safe-area-inset-bottom))]`.
+- **Controles de filtro segmentados:** `role="group"` en caja `rounded-xl border p-1`, cada botón con `aria-pressed` y estilo invertido al estar activo.
+- **Sin ruido:** sin telemetría, sin consolas de logs internos falsas ni indicadores decorativos en la UI.
+
+### F. Layout principal Dual-Pane y vistas
+1. **Cabecera superior (`Header`):** sticky con logo, título y acciones de icono (Ayuda ChromeOS Flex, GameTDB/Ajustes, Tema, Instalar PWA).
+2. **Banner de compatibilidad (solo si aplica):** discreto, monocromático y con borde `border-neutral-300 dark:border-neutral-700` si el navegador no soporta `showDirectoryPicker` o si `crossOriginIsolated` está inactivo (explicando modo monohilo o Modo Inspección).
+3. **Franja superior de resumen (tarjetas KPI `grid-cols-2 sm:grid-cols-4`):** diseño exacto de contadores de la suite (`Total SD`, `Wii`, `GameCube`, `Alertas` / `Tamaño en SD`), clicables para filtrar el panel derecho, con cifras grandes en `tabular-nums`.
+4. **Área principal Dual-Pane (`grid-cols-1 lg:grid-cols-2 gap-4`):**
+   - En móvil/tablet (`<1024px`), incluye un conmutador segmentado superior (`Locales` | `Tarjeta SD`) para navegar cómodo sin scroll infinito ni desbordes en 360 px.
+   - **Panel izquierdo — «Archivos locales»:** zona drag & drop limpia (`border-dashed` que se resalta al arrastrar) + botones `Añadir archivos` y `Añadir carpeta` + buscador + lista de tarjetas/filas compactas con icono invertido de consola, nombre resuelto, `Game ID` en mono, región, tamaño exacto, badge de estado monocromático y acciones rápidas (`Enviar a SD`, `Inspeccionar`, `Verificar hash`, `Quitar`).
+   - **Panel derecho — «Tarjeta SD / USB»:** botón `Conectar SD / USB` (o `Cambiar` / `Desconectar` + `Reescanear`), resumen de juegos Wii/GC/partes/alertas, buscador, pestañas segmentadas de filtro por consola (`Todas` | `Wii` | `GC`), filtros por región/estado, botón `Exportar JSON/CSV`, selección múltiple con barra contextual (`Estandarizar nombres`, `Extraer`, `Eliminar`).
+5. **Drawer inferior persistente — «Cola de operaciones»:** anclado abajo solo mientras haya trabajos en curso o recientes; colapsable, mostrando operación actual, porcentaje, bytes escritos / totales, `MB/s`, `ETA` en `JetBrains Mono tabular-nums`, barra de progreso monocromática sólida (`bg-neutral-900 dark:bg-white` sobre pista `bg-neutral-200 dark:bg-neutral-800`), botón `Cancelar` y `Limpiar completados`.
+6. **Inspector lateral / modal de metadatos binarios:** muestra todos los bytes clave interpretados (`Game ID`, número de disco, magic bytes verificados con su offset hex, título interno, título GameTDB, región, tamaño exacto en bytes y legible, sectores HD/WBFS si aplica, partes `.wbf1/.wbf2` detectadas, discrepancias con nombre de archivo/carpeta, ruta final propuesta en la SD y herramienta de verificación CRC32/SHA-1 en streaming con botón copiar y campo para contrastar hash).
+7. **Modales claros (estilo `NameModal` / `FeedbackSection`):**
+   - Confirmación previa a transferencia (lista de rutas destino exactas, aviso de si se dividirá algún archivo, y recordatorio de comprobar espacio libre real en la app Archivos de ChromeOS).
+   - Confirmación de eliminación (carpeta completa o solo partes, mostrando el espacio exacto que se liberará).
+   - Guía rápida para **ChromeOS Flex y FAT32**.
+   - Gestión de **GameTDB (`titles.txt`)**, prioridad de nombres, tamaño de chunk (`8 MiB` / `16 MiB`), preset de split (`4 GiB - 32 KiB` / `2 GiB`) y URL base opcional de carátulas.
+8. **Pie de página (estilo suite):** logo + nombre de la herramienta a la izquierda, enlaces discretos a la derecha (`Ayuda ChromeOS`, `Suite XivIoT` -> `https://xiviot.com/`, y botón opcional monocromático `Donación` a Ko-fi si se desea).
+
+---
+
+## 4. Requisitos funcionales completos
+
+### A. Inspector binario real (sin cargar archivos enteros en RAM)
+Lee únicamente los primeros KiB de cada archivo mediante `file.slice(start, end).arrayBuffer()`. Debe reconocer y extraer metadatos con precisión:
+
+1. **Wii ISO (`.iso`):**
+   - Offset `0x00` (6 bytes, ASCII): `Game ID` (ej. `RMCP01`).
+   - Offset `0x06` (1 byte): número de disco (`0` = disco 1, `1` = disco 2).
+   - Offset `0x18` (4 bytes, big-endian): magic word de Wii `0x5D1C9EA3`.
+   - Offset `0x20` (64 bytes, null-terminated): título interno del disco.
+2. **GameCube ISO/GCM (`.iso`, `.gcm`):**
+   - Offset `0x00` (6 bytes, ASCII): `Game ID` (ej. `GALE01`).
+   - Offset `0x06` (1 byte): número de disco.
+   - Offset `0x1C` (4 bytes, big-endian): magic word de GameCube `0xC2339F3D`.
+   - Offset `0x20` (área de cabecera terminada en nulo): título interno del disco.
+3. **Wii WBFS independiente (`.wbfs`):**
+   - Offset `0x00` (4 bytes): firma ASCII `WBFS`.
+   - Offset `0x08` (1 byte): `hd_sec_sz_s` (tamaño de sector HD = `1 << hd_sec_sz_s`, habitualmente `9` = 512 bytes).
+   - Offset `0x09` (1 byte): `wbfs_sec_sz_s` (tamaño de sector WBFS = `1 << wbfs_sec_sz_s`, habitualmente `21` = 2 MiB).
+   - Offset `0x0C`: tabla de discos presentes (detectar si es un archivo multi-juego o estándar de 1 disco).
+   - La copia de la cabecera del disco Wii empieza en `offset = 1 << hd_sec_sz_s` (normalmente `0x200`): leer ahí `Game ID` (`+0x00`), número de disco (`+0x06`), magic Wii `0x5D1C9EA3` (`+0x18`) y título interno (`+0x20`).
+   - Detectar también si existen archivos de continuación (`.wbf1`, `.wbf2`...) y agruparlos como un único juego mostrando el tamaño total combinado y avisando si falta alguna parte.
+4. **Detección de formatos comprimidos de Dolphin (`.rvz`, `.wia`, `.gcz`):**
+   - Identificar las cabeceras mágicas (`RVZ\x01`, `WIA\x01` y la firma de GCZ según la especificación oficial de Dolphin).
+   - Marcar claramente el estado de cada archivo como `Listo para copiar`, `Requiere división FAT32`, `Requiere conversión`, `Parte faltante` o `Archivo inválido / corrupto`.
+5. **Región y validación:**
+   - Mapear el 4.º carácter del `Game ID` a su región (`E` USA/NTSC-U, `P` EUR/PAL, `J` JPN/NTSC-J, `K` KOR, `D`/`F`/`I`/`S`/`X`/`Y`/`Z` según estándar GameTDB).
+   - Detectar discrepancias entre el `Game ID` del nombre de archivo/carpeta y el `Game ID` real de la cabecera interna.
+
+### B. Gestor de tarjeta SD / USB (File System Access API)
+- Selección de la raíz de la tarjeta SD (o directamente `wbfs/` o `games/` si ChromeOS restringe la raíz) mediante `window.showDirectoryPicker({ mode: 'readwrite' })`.
+- **Escáner recursivo de biblioteca instalada:**
+  - Leer `SD:/wbfs/` soportando estructura moderna `wbfs/Nombre [GAMEID]/GAMEID.wbfs` (con sus `.wbf1`, `.wbf2`...) y antigua estructura plana `wbfs/GAMEID.wbfs`.
+  - Leer `SD:/games/` para GameCube (Nintendont): `games/Nombre [GAMEID]/game.iso` y `disc2.iso`.
+  - Detectar duplicados (mismo `Game ID`), nombres mal formateados, carpetas huérfanas y splits incompletos.
+- **Acciones sobre la SD:**
+  - Crear automáticamente la estructura exacta requerida por USB Loader GX, WiiFlow y Nintendont:
+    - Wii: `wbfs/<Nombre sanitizado> [<GAMEID>]/<GAMEID>.wbfs` (y `.wbf1`, `.wbf2`...).
+    - GameCube: `games/<Nombre sanitizado> [<GAMEID>]/game.iso` (y `disc2.iso` para segundo disco).
+  - **Saneamiento estricto para FAT32:** eliminar caracteres ilegales (`\ / : * ? " < > |`), controlar puntos y espacios al final del nombre y recortar longitudes excesivas conservando siempre `[GAMEID]`.
+  - Renombrar/reorganizar en bloque los juegos ya presentes en la SD al formato estándar.
+  - Eliminar juegos (carpeta completa o solo partes asociadas) con modal de confirmación explícito mostrando el tamaño que se liberará.
+  - Copiar desde archivos locales hacia la SD y extraer juegos de la SD hacia una carpeta local del equipo.
+
+### C. Motor de transferencia y división en streaming (FAT32)
+- **Prohibido usar `file.arrayBuffer()` sobre archivos completos.** Toda lectura y escritura se hace en streaming por bloques (`file.slice(offset, offset + chunkSize)`) con tamaño de chunk configurable (`8 MiB` o `16 MiB` por defecto) usando `FileSystemWritableFileStream`.
+- **División automática para FAT32:**
+  - Preset por defecto: **`4 GiB - 32 KiB`** = `4,294,934,528` bytes (`0xFFFF8000`) para máxima compatibilidad con clústeres de 32 KiB en FAT32 y compatibilidad idéntica a Wii Backup Manager / `wit`.
+  - Preset opcional: **`2 GiB`** = `2,147,483,648` bytes (`0x80000000`).
+  - Nomenclatura exacta de partes: `.wbfs`, `.wbf1`, `.wbf2`, etc.
+  - Proceso inverso: unir/reconstruir un `.wbfs` partido al extraerlo al equipo local si el usuario lo solicita.
+- **Cola secuencial y resiliencia:**
+  - Cola estrictamente secuencial (evitar escrituras concurrentes a una SD).
+  - Progreso real por archivo y global: porcentaje, bytes escritos / totales, velocidad en `MB/s` y `ETA`.
+  - **Cancelación limpia** con `AbortController`: cerrar el stream y eliminar los archivos parciales recién creados para no dejar archivos corruptos en la SD.
+  - **Wake Lock API (`navigator.wakeLock.request('screen')`):** mantener la pantalla despierta durante transferencias largas, re-solicitando el bloqueo en `visibilitychange` y con manejo silencioso si el navegador lo rechaza.
+  - **Aviso de cierre accidental:** evento `beforeunload` activo mientras haya una transferencia o conversión en curso.
+
+### D. Motor real de conversión mediante WebAssembly (`ConversionEngine`)
+- Interfaz limpia y desacoplada para convertir formatos hacia `.wbfs` en streaming dentro de un Web Worker:
+  - `.iso` (Wii) -> `.wbfs` (*scrubbing* de sectores/particiones vacías y construcción real de cabecera WBFS y tabla de bloques).
+  - `.rvz` / `.wia` -> `.wbfs` (decodificación del contenedor de Dolphin, descompresión Zstd/LZMA/Bzip2 y reconstrucción real del disco Wii dentro de WASM).
+- **Implementación del módulo `wasm/`:**
+  - Escribir el código Rust/WASM apoyándose en crates reales del ecosistema (como `nod` o la especificación abierta de WIA/RVZ y WBFS), documentando en `README.md` y en el workflow de GitHub Actions cómo compilar el `.wasm` con `wasm-pack`.
+  - Detectar automáticamente `crossOriginIsolated` para habilitar multihilo (`SharedArrayBuffer`) o usar modo monohilo seguro en caso contrario.
+- **Honestidad técnica estricta:** **NUNCA simules una conversión renombrando `.iso` o `.rvz` a `.wbfs` ni escribiendo stubs que aparenten funcionar.** Si el binario `.wasm` aún no está compilado/cargado, la UI debe detectar su ausencia, deshabilitar la conversión para `.rvz`/`.iso` y mostrar un aviso claro indicando que solo está disponible el modo nativo de copia/organización/división de `.wbfs` y GameCube `.iso` hasta compilar el módulo WASM.
+
+### E. Metadatos (GameTDB), verificación e inventario
+- **Diccionario GameTDB (`titles.txt` / `wiitdb.txt`):** importar archivo local o cargar un conjunto ligero opcional de ejemplo, parsear pares `GAMEID = Título oficial` y cachearlo en IndexedDB. Prioridad configurable: `Título GameTDB` > `Título interno del disco` > `Nombre del archivo`.
+- **Carátulas opcionales:** URL base o proxy compatible con CORS por `GAMEID` (2D / 3D / disc), con fallback limpio a una tarjeta monocromática minimalista con `GAMEID`, icono de consola y región si no hay conexión o CORS bloquea la imagen.
+- **Verificación de integridad en streaming:** worker dedicado para calcular `CRC32` y `SHA-1` leyendo por bloques, con barra de progreso, botón de copiar hash y campo para contrastar con un hash introducido por el usuario.
+- **Exportación de inventario:** exportar el listado de la biblioteca de la SD en **JSON** o **CSV** (`gameId`, título, consola, región, formato, tamaño total, número de partes, ruta en SD).
+
+### F. Experiencia pensada para ChromeOS Flex y compatibilidad
+- Detectar al inicio la disponibilidad de `showDirectoryPicker` y `showOpenFilePicker`.
+- En navegadores no compatibles (Firefox/Safari), mostrar un banner discreto monocromático manteniendo operativo el **Modo Inspección** (`<input type="file">`, lectura de cabeceras, hashes, validación de nombres y exportación CSV/JSON).
+- Incluir modal/panel de **Ayuda rápida para ChromeOS Flex**:
+  - Cómo elegir correctamente la carpeta de la SD desde el selector del sistema.
+  - Recordatorio de que el navegador no puede formatear la SD y de que Wii/Nintendont requieren **FAT32** (especial cuidado con tarjetas de >32 GB formateadas en exFAT o NTFS).
+  - Explicación de por qué el navegador pide permiso de edición al seleccionar la raíz de la unidad.
+
+---
+
+## 5. Blindaje técnico PWA, Vite y despliegue (lecciones aprendidas)
+
+Aplica estas configuraciones desde el primer momento para evitar errores de caché, Service Worker o compilación en GitHub Pages / Cloudflare:
+
+- **Manifiesto y Service Worker seguros:**
+  - Usar `manifestFilename: 'manifest.json'` (evita cachés vacías/mal servidas de `.webmanifest` en algunos CDN).
+  - Usar un nombre propio de Service Worker (ej. `filename: 'wii-sw.js'`) y `cacheId` versionado (ej. `'xiviot-wii-v1'`) con `skipWaiting: true`, `clientsClaim: true` y `cleanupOutdatedCaches: true`.
+  - Si se despliega bajo una subruta de `xiviot.com` (ej. `/wii/`), configurar `base`, `scope`, `start_url` y `navigateFallbackAllowlist` acotados exclusivamente a esa subruta para no interferir nunca con el lanzador raíz ni con otras apps.
+  - Activar `inlineWorkboxRuntime: true` (evita errores de carga de módulos externos `workbox-*.js`) e `includeManifestIcons: false` (evita entradas duplicadas `add-to-cache-list-conflicting-entries`).
+  - Excluir archivos `.wasm` pesados del precache inicial o limitar `maximumFileSizeToCacheInBytes` de forma realista para que el build no falle.
+- **Compatibilidad con Vite 8 / Rolldown:** si defines `build.rollupOptions.output.manualChunks`, usa **siempre la forma de función** `(id) => { ... }`, nunca un objeto literal.
+- **Actualización del SW en el cliente:** al registrar el Service Worker, invocar `registration.update()` al cargar y al volver a primer plano (`visibilitychange`).
+- **Cabeceras `COOP`/`COEP`:** incluir archivo `_headers` (para Cloudflare Pages / Netlify) con `Cross-Origin-Opener-Policy: same-origin` y `Cross-Origin-Embedder-Policy: require-corp`, manteniendo fallback automático a monohilo en GitHub Pages.
+- **Lenguaje de la interfaz:** **100 % en español**, claro, preciso y sin jerga interna ni textos de relleno.
+
+---
+
+## 6. Reglas críticas de ingeniería (obligatorias)
+
+1. No uses placeholders, mocks falsos ni funciones con `TODO` silenciosos para lógica crítica.
+2. Nunca cargues un archivo de juego completo en memoria (`arrayBuffer()` o `Blob` completo). Usa siempre `slice()` + streaming.
+3. Nunca simules conversiones de formato ni renombres `.iso`/`.rvz` a `.wbfs` sin realizar la transformación binaria real.
+4. No asumas que `window.showDirectoryPicker`, `navigator.wakeLock` o `SharedArrayBuffer` están siempre disponibles: protege cada acceso con feature detection y tipos seguros.
+5. Maneja correctamente `AbortError`, `NotAllowedError`, `QuotaExceededError` y desconexiones repentinas de la SD con mensajes claros en español.
+6. Todas las operaciones sobre rutas y nombres deben pasar por el sanitizador FAT32 y estar cubiertas por tests unitarios.
+7. Respeta la paleta monocromática estricta de XivIoT en absolutamente todos los componentes, modales, badges, tablas y estados.
+
+---
+
+## 7. Plan de implementación por fases
+
+Trabaja de forma ordenada e incremental. **Completa, compila y verifica cada fase antes de pasar a la siguiente:**
+
+- **Fase 1 — Base del proyecto, sistema de diseño y núcleo binario:** configuración Vite + React + TS + Tailwind v4 (paleta monocromática, `Plus Jakarta Sans`, `JetBrains Mono`, script anti-FOUC oscuro por defecto, `user-select` y `.native-scroll`) + Vitest. Implementación de parsers reales de Wii ISO, GC ISO/GCM, WBFS (incluyendo agrupación de `.wbf1`/`.wbf2` y detección RVZ/WIA/GCZ), detección de región, sanitizador FAT32, generador de rutas Wii/GC y suite de tests unitarios con buffers binarios sintéticos.
+- **Fase 2 — Gestor SD y UI Dual-Pane:** integración real de File System Access API (`showDirectoryPicker`, escáner recursivo de `wbfs/` y `games/`, renombrado y borrado seguro), drag & drop local, conmutador móvil `Locales | Tarjeta SD`, tarjetas KPI clicables, inspector binario detallado, modo compatibilidad para no-Chromium y modal de ayuda ChromeOS Flex.
+- **Fase 3 — Motor streaming de transferencia y división FAT32:** Web Worker de copia en streaming por bloques, división exacta a `4 GiB - 32 KiB` (`0xFFFF8000`) y `2 GiB`, unión al extraer, cola secuencial, cancelación limpia con borrado de parciales, `Wake Lock`, `beforeunload` y drawer inferior monocromático de progreso con `MB/s` y `ETA`.
+- **Fase 4 — GameTDB, verificación e inventario:** importador y caché IndexedDB de `titles.txt`, soporte opcional de carátulas con fallback monocromático CORS, worker de hash CRC32/SHA-1 en streaming con comparador y exportación JSON/CSV.
+- **Fase 5 — Arquitectura WASM real, PWA y despliegue:** interfaz `ConversionEngine`, crate Rust (`wasm/`) real para conversión `.iso`/`.rvz` -> `.wbfs` con `wasm-bindgen`, detección de `crossOriginIsolated`, configuración PWA blindada (`manifest.json`, `inlineWorkboxRuntime`, `includeManifestIcons: false`), archivo `_headers`, y workflow de **GitHub Actions** para compilar (frontend + WASM) y desplegar.

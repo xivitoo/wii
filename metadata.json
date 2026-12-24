@@ -1,0 +1,6 @@
+{
+  "name": "WiiConverter by XivIoT",
+  "description": "Gestor y verificador 100 % local de copias de seguridad de Wii y GameCube para ChromeOS Flex y navegadores Chromium. Parte de la Suite XivIoT.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

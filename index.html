@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>WiiConverter by XivIoT</title>
+    <meta
+      name="description"
+      content="Gestor y verificador 100 % local de copias de seguridad de Wii y GameCube para ChromeOS Flex y navegadores Chromium. Parte de la Suite XivIoT."
+    />
+    <meta property="og:title" content="WiiConverter by XivIoT" />
+    <meta
+      property="og:description"
+      content="Gestor y verificador 100 % local de copias de seguridad de Wii y GameCube para ChromeOS Flex y navegadores Chromium. Parte de la Suite XivIoT."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://xiviot.com/wii/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0f0f0f" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="WiiConverter" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var key = 'xiviot-theme';
+          var saved = localStorage.getItem(key);
+          var isDark = saved === null ? true : saved === 'dark';
+          var html = document.documentElement;
+          if (isDark) {
+            html.classList.add('dark');
+          } else {
+            html.classList.remove('dark');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) {
+            meta.setAttribute('content', isDark ? '#0f0f0f' : '#f5f5f5');
+          }
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-neutral-100 text-neutral-950 dark:bg-[#0f0f0f] dark:text-neutral-50 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
