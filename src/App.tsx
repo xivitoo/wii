@@ -14,6 +14,11 @@ import {conversionEngine, type ConversionCapabilities} from './core/conversion/e
 import {parseGameTdbXmlOrTxt} from './core/naming/paths.ts';
 import {parseRedumpDat} from './core/verification/redumpDat.ts';
 import {
+  fetchBundledDataManifest,
+  fetchBundledText,
+  type BundledDataManifest,
+} from './core/data/remoteSync.ts';
+import {
   addHistoryEntry,
   clearGameTdbDictionary,
   clearHistoryEntries,
@@ -55,6 +60,7 @@ export default function App() {
   const [redumpMeta, setRedumpMeta] = useState<RedumpMeta | null>(null);
   const [history, setHistory] = useState<OperationHistoryEntry[]>([]);
   const [wasmCaps, setWasmCaps] = useState<ConversionCapabilities | null>(null);
+  const [dataManifest, setDataManifest] = useState<BundledDataManifest | null>(null);
 
   const [mobileTab, setMobileTab] = useState<'local' | 'sd'>('local');
   const [consoleFilter, setConsoleFilter] = useState<KpiFilterTarget>('all');
@@ -69,17 +75,19 @@ export default function App() {
     setHistory((prev) => [entry, ...prev].slice(0, 50));
   }, []);
 
-  // Load persisted IndexedDB state & probe WASM capability on mount
+  // Load persisted IndexedDB state, probe WASM capability & auto-seed bundled CI data on mount
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [loadedSettings, loadedTdb, loadedRedump, loadedHistory, caps] = await Promise.all([
-        loadSettings(),
-        loadGameTdbDictionary(),
-        loadRedumpMeta(),
-        loadHistoryEntries(50),
-        conversionEngine.probeCapabilities(),
-      ]);
+      const [loadedSettings, loadedTdb, loadedRedump, loadedHistory, caps, manifest] =
+        await Promise.all([
+          loadSettings(),
+          loadGameTdbDictionary(),
+          loadRedumpMeta(),
+          loadHistoryEntries(50),
+          conversionEngine.probeCapabilities(),
+          fetchBundledDataManifest(),
+        ]);
       if (!active) return;
       setSettings(loadedSettings);
       setGameTdbMap(loadedTdb.map);
@@ -87,11 +95,77 @@ export default function App() {
       setRedumpMeta(loadedRedump);
       setHistory(loadedHistory);
       setWasmCaps(caps);
+      setDataManifest(manifest);
+
+      if (!manifest) return;
+
+      if (!loadedTdb.meta && manifest.gametdbTitles.available && manifest.gametdbTitles.file) {
+        try {
+          const text = await fetchBundledText(manifest.gametdbTitles.file);
+          if (!active) return;
+          const parsed = parseGameTdbXmlOrTxt(text);
+          if (parsed.size > 0) {
+            const meta = await saveGameTdbDictionary(parsed, 'GameTDB (auto · web)');
+            if (!active) return;
+            setGameTdbMap(parsed);
+            setGameTdbMeta(meta);
+            const h: OperationHistoryEntry = {
+              id: `hist-tdb-${Date.now()}`,
+              timestamp: Date.now(),
+              action: 'import-tdb',
+              title: 'Diccionario GameTDB',
+              detail: `${meta.count.toLocaleString('es-ES')} títulos (auto-carga web)`,
+              status: 'completed',
+            };
+            void addHistoryEntry(h);
+            handleHistoryAdded(h);
+          }
+        } catch {
+          // Silently skip auto-seed failure; user can still import or retry in Ajustes
+        }
+      }
+
+      if (!loadedRedump && (manifest.redumpWii.available || manifest.redumpGc.available)) {
+        try {
+          const mergedEntries = [];
+          const loadedLabels: string[] = [];
+          if (manifest.redumpWii.available && manifest.redumpWii.file) {
+            const wiiTxt = await fetchBundledText(manifest.redumpWii.file);
+            if (!active) return;
+            mergedEntries.push(...parseRedumpDat(wiiTxt));
+            loadedLabels.push('Wii');
+          }
+          if (manifest.redumpGc.available && manifest.redumpGc.file) {
+            const gcTxt = await fetchBundledText(manifest.redumpGc.file);
+            if (!active) return;
+            mergedEntries.push(...parseRedumpDat(gcTxt));
+            loadedLabels.push('GC');
+          }
+          if (mergedEntries.length > 0) {
+            const sourceName = `Redump ${loadedLabels.join(' + ')} (auto · web)`;
+            const meta = await saveRedumpEntries(mergedEntries, sourceName);
+            if (!active) return;
+            setRedumpMeta(meta);
+            const h: OperationHistoryEntry = {
+              id: `hist-redump-${Date.now()}`,
+              timestamp: Date.now(),
+              action: 'import-redump',
+              title: 'Índice Redump',
+              detail: `${meta.count.toLocaleString('es-ES')} firmas (auto-carga web)`,
+              status: 'completed',
+            };
+            void addHistoryEntry(h);
+            handleHistoryAdded(h);
+          }
+        } catch {
+          // Silently skip auto-seed failure; user can retry or import manually
+        }
+      }
     })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [handleHistoryAdded]);
 
   const localLib = useLocalLibrary({gameTdbMap, settings});
   const sdLib = useSDLibrary({
@@ -190,6 +264,56 @@ export default function App() {
     await clearRedumpEntries();
     setRedumpMeta(null);
   }, []);
+
+  const handleSyncGameTdbFromWeb = useCallback(async () => {
+    const manifest = (await fetchBundledDataManifest()) ?? dataManifest;
+    if (manifest) setDataManifest(manifest);
+    if (!manifest?.gametdbTitles.available || !manifest.gametdbTitles.file) {
+      throw new Error('Aún no hay un diccionario GameTDB sincronizado en /wii/data/.');
+    }
+    const text = await fetchBundledText(manifest.gametdbTitles.file);
+    await handleImportGameTdb(text, 'GameTDB (web · ES/EN)');
+  }, [dataManifest, handleImportGameTdb]);
+
+  const handleSyncRedumpFromWeb = useCallback(async () => {
+    const manifest = (await fetchBundledDataManifest()) ?? dataManifest;
+    if (manifest) setDataManifest(manifest);
+    const hasWii = Boolean(manifest?.redumpWii.available && manifest.redumpWii.file);
+    const hasGc = Boolean(manifest?.redumpGc.available && manifest.redumpGc.file);
+    if (!hasWii && !hasGc) {
+      throw new Error(
+        'No hay archivos Redump disponibles en /wii/data/. Puedes importar un .dat manualmente.',
+      );
+    }
+    const mergedEntries = [];
+    const labels: string[] = [];
+    if (hasWii && manifest?.redumpWii.file) {
+      const wiiTxt = await fetchBundledText(manifest.redumpWii.file);
+      mergedEntries.push(...parseRedumpDat(wiiTxt));
+      labels.push('Wii');
+    }
+    if (hasGc && manifest?.redumpGc.file) {
+      const gcTxt = await fetchBundledText(manifest.redumpGc.file);
+      mergedEntries.push(...parseRedumpDat(gcTxt));
+      labels.push('GC');
+    }
+    if (mergedEntries.length === 0) {
+      throw new Error('Los archivos Redump descargados no contienen firmas válidas.');
+    }
+    const sourceName = `Redump ${labels.join(' + ')} (web)`;
+    const meta = await saveRedumpEntries(mergedEntries, sourceName);
+    setRedumpMeta(meta);
+    const h: OperationHistoryEntry = {
+      id: `hist-${Date.now()}`,
+      timestamp: Date.now(),
+      action: 'import-redump',
+      title: 'Índice Redump',
+      detail: `${meta.count.toLocaleString('es-ES')} firmas (${sourceName})`,
+      status: 'completed',
+    };
+    void addHistoryEntry(h);
+    handleHistoryAdded(h);
+  }, [dataManifest, handleHistoryAdded]);
 
   const handleClearHistory = useCallback(async () => {
     await clearHistoryEntries();
@@ -418,13 +542,16 @@ export default function App() {
         settings={settings}
         gameTdbMeta={gameTdbMeta}
         redumpMeta={redumpMeta}
+        dataManifest={dataManifest}
         wasmCaps={wasmCaps}
         history={history}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
         onImportGameTdbText={handleImportGameTdb}
+        onSyncGameTdbFromWeb={handleSyncGameTdbFromWeb}
         onClearGameTdb={handleClearGameTdb}
         onImportRedumpText={handleImportRedump}
+        onSyncRedumpFromWeb={handleSyncRedumpFromWeb}
         onClearRedump={handleClearRedump}
         onClearHistory={handleClearHistory}
       />

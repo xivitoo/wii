@@ -3,6 +3,8 @@ name: Deploy WiiConverter by XivIoT
 on:
   push:
     branches: ["main"]
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -33,6 +35,13 @@ jobs:
           else
             npm install --no-audit --no-fund
           fi
+
+      - name: Sync GameTDB & Redump data into public/data/
+        continue-on-error: true
+        env:
+          REDUMP_WII_DAT_URL: ${{ vars.REDUMP_WII_DAT_URL }}
+          REDUMP_GC_DAT_URL: ${{ vars.REDUMP_GC_DAT_URL }}
+        run: node scripts/sync-data.mjs
 
       - name: Run unit tests (Vitest)
         run: npm test

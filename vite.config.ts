@@ -64,7 +64,7 @@ export default defineConfig(() => {
           inlineWorkboxRuntime: true,
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,json}'],
-          globIgnores: ['**/*.wasm', '**/wasm/**'],
+          globIgnores: ['**/*.wasm', '**/wasm/**', '**/data/**'],
           navigateFallback: `${scopePath}index.html`,
           navigateFallbackAllowlist: [new RegExp(`^${escapedScope}`)],
           runtimeCaching: [

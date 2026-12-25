@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {Trash2, Upload, X} from 'lucide-react';
+import {RefreshCw, Trash2, Upload, X} from 'lucide-react';
 import type {
   AppSettings,
   ChunkSizeOption,
@@ -13,6 +13,7 @@ import type {
   WiiScrubMode,
 } from '../types/domain.ts';
 import type {ConversionCapabilities} from '../core/conversion/engine.ts';
+import type {BundledDataManifest} from '../core/data/remoteSync.ts';
 import {SAMPLE_GAMETDB_TITLES_TXT} from '../core/naming/paths.ts';
 import {formatBytes} from '../core/fs/fat32.ts';
 
@@ -21,15 +22,25 @@ interface SettingsModalProps {
   settings: AppSettings;
   gameTdbMeta: GameTDBMeta | null;
   redumpMeta: RedumpMeta | null;
+  dataManifest: BundledDataManifest | null;
   wasmCaps: ConversionCapabilities | null;
   history: OperationHistoryEntry[];
   onClose: () => void;
   onUpdateSettings: (next: AppSettings) => void;
   onImportGameTdbText: (content: string, sourceName: string) => Promise<void>;
+  onSyncGameTdbFromWeb: () => Promise<void>;
   onClearGameTdb: () => Promise<void>;
   onImportRedumpText: (content: string, sourceName: string) => Promise<void>;
+  onSyncRedumpFromWeb: () => Promise<void>;
   onClearRedump: () => Promise<void>;
   onClearHistory: () => Promise<void>;
+}
+
+function formatSyncDate(iso?: string): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('es-ES', {day: '2-digit', month: '2-digit', year: 'numeric'});
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -37,19 +48,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   gameTdbMeta,
   redumpMeta,
+  dataManifest,
   wasmCaps,
   history,
   onClose,
   onUpdateSettings,
   onImportGameTdbText,
+  onSyncGameTdbFromWeb,
   onClearGameTdb,
   onImportRedumpText,
+  onSyncRedumpFromWeb,
   onClearRedump,
   onClearHistory,
 }) => {
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [syncingTarget, setSyncingTarget] = useState<'tdb' | 'redump' | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const redumpFileRef = useRef<HTMLInputElement>(null);
+
+  const syncDateLabel = formatSyncDate(dataManifest?.updatedAt);
+  const hasBundledTdb = Boolean(dataManifest?.gametdbTitles.available);
+  const hasBundledRedump = Boolean(
+    dataManifest?.redumpWii.available || dataManifest?.redumpGc.available,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -133,8 +154,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={!hasBundledTdb || syncingTarget !== null}
+                  onClick={() => {
+                    setSyncingTarget('tdb');
+                    setImportStatus('Actualizando diccionario GameTDB desde la web...');
+                    void onSyncGameTdbFromWeb()
+                      .then(() => setImportStatus('Diccionario GameTDB actualizado desde la web.'))
+                      .catch((err: unknown) =>
+                        setImportStatus(
+                          err instanceof Error
+                            ? err.message
+                            : 'No se pudo actualizar GameTDB desde la web.',
+                        ),
+                      )
+                      .finally(() => setSyncingTarget(null));
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-neutral-950 px-3 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncingTarget === 'tdb' ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Actualizar desde web</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => fileRef.current?.click()}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-neutral-950 px-3 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800 hover:border-neutral-500 dark:border-neutral-700 dark:bg-[#171717] dark:text-neutral-200"
                 >
                   <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Importar titles.txt / XML</span>
@@ -165,7 +211,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
             <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-              Para todos los títulos oficiales, descarga <span className="tabular-mono">wiitdb.xml</span> o <span className="tabular-mono">titles.txt</span> desde{' '}
+              {hasBundledTdb && dataManifest
+                ? `Sincronizado en /wii/data/: ${dataManifest.gametdbTitles.count.toLocaleString('es-ES')} títulos ES/EN${syncDateLabel ? ` (${syncDateLabel})` : ''}. `
+                : 'GitHub Actions sincroniza automáticamente titles.txt (ES/EN) cada semana en /wii/data/. '}
+              También puedes importar manualmente{' '}
+              <span className="tabular-mono">wiitdb.xml</span> o{' '}
+              <span className="tabular-mono">titles.txt</span> desde{' '}
               <a
                 href="https://www.gametdb.com/Wii/Downloads"
                 target="_blank"
@@ -173,8 +224,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="underline hover:text-neutral-900 dark:hover:text-white"
               >
                 gametdb.com/Wii/Downloads
-              </a>{' '}
-              e impórtalo aquí (admite español).
+              </a>
+              .
             </p>
             {importStatus && (
               <p className="mt-2 text-xs text-neutral-700 dark:text-neutral-300">{importStatus}</p>
@@ -215,6 +266,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
                 <button
                   type="button"
+                  disabled={!hasBundledRedump || syncingTarget !== null}
+                  onClick={() => {
+                    setSyncingTarget('redump');
+                    setImportStatus('Actualizando índice Redump desde la web...');
+                    void onSyncRedumpFromWeb()
+                      .then(() => setImportStatus('Índice Redump actualizado desde la web.'))
+                      .catch((err: unknown) =>
+                        setImportStatus(
+                          err instanceof Error
+                            ? err.message
+                            : 'No se pudo actualizar Redump desde la web.',
+                        ),
+                      )
+                      .finally(() => setSyncingTarget(null));
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-neutral-950 px-3 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${syncingTarget === 'redump' ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Actualizar desde web</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => redumpFileRef.current?.click()}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800 hover:border-neutral-500 dark:border-neutral-700 dark:bg-[#171717] dark:text-neutral-200"
                 >
@@ -237,6 +313,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
             <p className="mt-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+              {hasBundledRedump && dataManifest
+                ? `Disponible en /wii/data/: Wii (${dataManifest.redumpWii.count.toLocaleString('es-ES')}) · GC (${dataManifest.redumpGc.count.toLocaleString('es-ES')})${syncDateLabel ? ` · ${syncDateLabel}` : ''}. `
+                : 'Sin copia sincronizada en /wii/data/ (Redump puede limitar descargas automáticas; en GitHub Actions puedes definir REDUMP_WII_DAT_URL / REDUMP_GC_DAT_URL). '}
               Al calcular CRC32 / SHA-1 en el inspector se contrastará automáticamente contra las firmas cargadas.
             </p>
           </div>
@@ -392,7 +471,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Carátulas opcionales (compatible con CORS)
             </h3>
             <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-              Se construye la ruta <span className="tabular-mono">{'{base}/{tipo}/{GAMEID}.png'}</span>. Si está vacío o CORS bloquea la imagen, se muestra la tarjeta monocromática.
+              Se construye la ruta <span className="tabular-mono">{'{base}/{tipo}/{GAMEID}.png'}</span>. La vista previa funciona directamente por <span className="tabular-mono">&lt;img&gt;</span>; para guardar los PNG dentro de la SD desde GitHub Pages se necesita un proxy CORS (GameTDB no envía cabeceras CORS y no replicamos gigabytes de imágenes en el repositorio). Si prefieres, usa «Abrir PNG» en el inspector.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <input

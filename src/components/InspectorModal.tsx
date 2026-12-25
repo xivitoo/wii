@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {Check, Copy, Download, Hash, X} from 'lucide-react';
+import {Check, Copy, Download, ExternalLink, Hash, X} from 'lucide-react';
 import type {
   AppSettings,
   HashResult,
@@ -240,7 +240,7 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
 
         {/* Overview header with optional cover card */}
         <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-start">
-          <div className="flex flex-col items-start gap-2">
+          <div className="flex w-28 shrink-0 flex-col items-stretch gap-1.5">
             <CoverArtCard
               gameId={parsed.gameId}
               consoleType={parsed.consoleType}
@@ -248,53 +248,71 @@ export const InspectorModal: React.FC<InspectorModalProps> = ({
               coverBaseUrl={settings.coverBaseUrl}
               coverType={settings.coverType}
             />
-            {sdConnected && parsed.gameId && (
-              <button
-                type="button"
-                disabled={savingCover}
-                onClick={() => {
-                  void (async () => {
-                    setSavingCover(true);
-                    setCoverStatus('Descargando carátula...');
-                    const cleanId = parsed.gameId.toUpperCase();
-                    const candidates: string[] = [];
-                    if (settings.coverBaseUrl.trim()) {
-                      const base = settings.coverBaseUrl.trim().replace(/\/+$/, '');
-                      candidates.push(`${base}/${settings.coverType}/${cleanId}.png`);
-                    }
-                    candidates.push(
-                      `https://art.gametdb.com/wii/${settings.coverType}/ES/${cleanId}.png`,
-                      `https://art.gametdb.com/wii/${settings.coverType}/EN/${cleanId}.png`,
-                    );
-                    let saved = false;
-                    for (const url of candidates) {
-                      try {
-                        const res = await fetch(url);
-                        if (!res.ok) continue;
-                        const blob = await res.blob();
-                        if (!blob.type.startsWith('image/')) continue;
-                        const savedPath = await onSaveCoverToSd(cleanId, blob);
-                        setCoverStatus(`Guardada en ${savedPath}`);
-                        saved = true;
-                        break;
-                      } catch {
-                        // Try next fallback URL
-                      }
-                    }
-                    if (!saved) {
-                      setCoverStatus('Bloqueado por CORS o no disponible. Configura un proxy CORS en Ajustes.');
-                    }
-                    setSavingCover(false);
-                  })();
-                }}
-                className="inline-flex min-h-[30px] w-full items-center justify-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-[11px] font-medium text-neutral-700 hover:border-neutral-400 disabled:opacity-50 dark:border-neutral-700 dark:bg-[#111111] dark:text-neutral-200"
-              >
-                <Download className="h-3 w-3" aria-hidden="true" />
-                <span>{savingCover ? 'Guardando...' : 'Guardar en SD'}</span>
-              </button>
-            )}
+            {parsed.gameId && (() => {
+              const cleanId = parsed.gameId.toUpperCase();
+              const trimmedBase = settings.coverBaseUrl.trim().replace(/\/+$/, '');
+              const directOpenUrl = trimmedBase
+                ? `${trimmedBase}/${settings.coverType}/${cleanId}.png`
+                : `https://art.gametdb.com/wii/${settings.coverType}/ES/${cleanId}.png`;
+              return (
+                <>
+                  {sdConnected && (
+                    <button
+                      type="button"
+                      disabled={savingCover}
+                      onClick={() => {
+                        void (async () => {
+                          setSavingCover(true);
+                          setCoverStatus('Descargando carátula...');
+                          const candidates: string[] = [];
+                          if (trimmedBase) {
+                            candidates.push(`${trimmedBase}/${settings.coverType}/${cleanId}.png`);
+                          }
+                          candidates.push(
+                            `https://art.gametdb.com/wii/${settings.coverType}/ES/${cleanId}.png`,
+                            `https://art.gametdb.com/wii/${settings.coverType}/EN/${cleanId}.png`,
+                          );
+                          let saved = false;
+                          for (const url of candidates) {
+                            try {
+                              const res = await fetch(url);
+                              if (!res.ok) continue;
+                              const blob = await res.blob();
+                              if (!blob.type.startsWith('image/')) continue;
+                              const savedPath = await onSaveCoverToSd(cleanId, blob);
+                              setCoverStatus(`Guardada en ${savedPath}`);
+                              saved = true;
+                              break;
+                            } catch {
+                              // Try next fallback URL
+                            }
+                          }
+                          if (!saved) {
+                            setCoverStatus('Bloqueado por CORS o no disponible. Usa «Abrir PNG» o un proxy CORS en Ajustes.');
+                          }
+                          setSavingCover(false);
+                        })();
+                      }}
+                      className="inline-flex min-h-[30px] w-full items-center justify-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-[11px] font-medium text-neutral-700 hover:border-neutral-400 disabled:opacity-50 dark:border-neutral-700 dark:bg-[#111111] dark:text-neutral-200"
+                    >
+                      <Download className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{savingCover ? 'Guardando...' : 'Guardar en SD'}</span>
+                    </button>
+                  )}
+                  <a
+                    href={directOpenUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[30px] w-full items-center justify-center gap-1 rounded-lg border border-neutral-200 bg-neutral-50 px-2 text-[11px] font-medium text-neutral-700 hover:border-neutral-400 dark:border-neutral-700 dark:bg-[#111111] dark:text-neutral-200"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>Abrir PNG</span>
+                  </a>
+                </>
+              );
+            })()}
             {coverStatus && (
-              <p className="max-w-[140px] text-[10px] leading-snug text-neutral-500 dark:text-neutral-400">
+              <p className="text-[10px] leading-snug text-neutral-500 dark:text-neutral-400">
                 {coverStatus}
               </p>
             )}
